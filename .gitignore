@@ -1,0 +1,14 @@
+# Generated runtime state & logs
+paths.json
+bridge.log
+sync.lock
+*.log
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local secrets & backups
+.env
+*.backup
+*.zip
