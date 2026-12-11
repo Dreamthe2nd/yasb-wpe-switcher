@@ -41,6 +41,11 @@ Item {
                 return i;
         return 0;
     }
+    // Match bar's screen against Qt's primary screen (rather than assuming monitor === 0),
+    // and optionally allow recolouring from any monitor.
+    property bool recolourAllMonitors: false
+    readonly property bool isPrimaryScreen: Qt.application.screens.length === 0
+        || screenName === Qt.application.screens[0].name
     // Whether Wallpaper Engine listed any wallpapers
     property bool engineFound: false
     readonly property bool engineMode: source === "wallpaperengine" || (source === "auto" && engineFound)
@@ -131,7 +136,8 @@ Item {
         const choice = index === 0 ? Math.floor(Math.random() * items.length) : index - 1;
         const picked = items[choice];
         if (picked.type === "static") {
-            apply.command = [engine + "/wallpaper64.exe", "-control", "closeWallpaper", "-monitor", String(monitor)];
+            apply.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", listScript, "-Action", "close", "-Engine", engine, "-Monitor", String(monitor)];
             apply.run();
             library.setWallpaper(picked.preview);
             selected = Object.assign({}, selected, { ["Monitor" + monitor]: picked.folder });
@@ -139,11 +145,10 @@ Item {
             close();
             return;
         }
-        apply.command = [engine + "/wallpaper64.exe", "-control", "openWallpaper", "-file", picked.project,
-            "-monitor", String(monitor)];
+        apply.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", listScript, "-Action", "open", "-Engine", engine, "-File", picked.project, "-Monitor", String(monitor)];
         apply.run();
-        // Windows' wallpaper, which the theme follows, is the primary monitor's
-        if (monitor === 0) {
+        if (isPrimaryScreen || recolourAllMonitors) {
             recolour.command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", themeScript, "-Image", picked.preview];
             recolour.run();
@@ -185,11 +190,11 @@ Item {
         id: listing
 
         command: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-            wallpapers.listScript, "-Engine", wallpapers.engine, "-Playlist", wallpapers.playlist,
+            wallpapers.listScript, "-Action", "list", "-Engine", wallpapers.engine, "-Playlist", wallpapers.playlist,
             "-StaticDir", wallpapers.staticDir]
         onFinished: {
             try {
-                const result = JSON.parse(String(output).replace(/^﻿/, ""));
+                const result = JSON.parse(String(output));
                 wallpapers.engineItems = result.items ?? [];
                 wallpapers.engineFound = wallpapers.engineItems.length > 0;
                 wallpapers.selected = result.selected ?? {};

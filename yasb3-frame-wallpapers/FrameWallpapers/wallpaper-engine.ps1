@@ -1,12 +1,60 @@
-# Lists Wallpaper Engine wallpapers AND static images from -StaticDir for FrameWallpapers as JSON:
-# { items: [{ title, preview, project, folder, type }], selected: { Monitor0: folder, ... } }.
+# Lists Wallpaper Engine wallpapers + static images as BOM-free UTF-8 JSON,
+# and safely opens/closes Wallpaper Engine projects without cold-start glitches.
 param(
+    [ValidateSet('list', 'open', 'close')]
+    [string]$Action = 'list',
     [string]$Engine = 'C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine',
     [string]$Playlist = '',
-    [string]$StaticDir = "$env:USERPROFILE\Pictures\Wallpapers"
+    [string]$StaticDir = "$env:USERPROFILE\Pictures\Wallpapers",
+    [string]$File = '',
+    [int]$Monitor = 0
 )
 
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+# Emit UTF-8 without BOM so JSON consumers never need BOM stripping
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+function Get-WpeExe([string]$EngineDir) {
+    $exe64 = Join-Path $EngineDir 'wallpaper64.exe'
+    if (Test-Path -LiteralPath $exe64) { return $exe64 }
+    $exe32 = Join-Path $EngineDir 'wallpaper32.exe'
+    if (Test-Path -LiteralPath $exe32) { return $exe32 }
+    return $null
+}
+
+function Test-WpeRunning {
+    return [bool](Get-Process -Name 'wallpaper64', 'wallpaper32' -ErrorAction SilentlyContinue)
+}
+
+if ($Action -eq 'open') {
+    $wpeExe = Get-WpeExe $Engine
+    if (-not $wpeExe -or -not $File -or -not (Test-Path -LiteralPath $File)) { exit 1 }
+
+    if (-not (Test-WpeRunning)) {
+        Start-Process -FilePath $wpeExe -WindowStyle Hidden
+        $deadline = (Get-Date).AddSeconds(8)
+        while ((Get-Date) -lt $deadline) {
+            if (Test-WpeRunning) {
+                Start-Sleep -Milliseconds 2500
+                break
+            }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+
+    & $wpeExe -control openWallpaper -file $File -monitor $Monitor | Out-Null
+    exit $LASTEXITCODE
+}
+
+if ($Action -eq 'close') {
+    if (-not (Test-WpeRunning)) { exit 0 }
+    $wpeExe = Get-WpeExe $Engine
+    if (-not $wpeExe) { exit 0 }
+    & $wpeExe -control closeWallpaper -monitor $Monitor | Out-Null
+    exit $LASTEXITCODE
+}
+
+# Action = 'list'
 $workshop = Join-Path (Split-Path (Split-Path $Engine)) 'workshop\content\431960'
 $roots = @($workshop, (Join-Path $Engine 'projects\myprojects'), (Join-Path $Engine 'projects\defaultprojects'))
 
